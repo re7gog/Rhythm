@@ -1,0 +1,96 @@
+CREATE TABLE task_list (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE task (
+    id TEXT NOT NULL PRIMARY KEY,
+    list_id TEXT NOT NULL REFERENCES task_list(id) ON DELETE CASCADE,
+    parent_task_id TEXT REFERENCES task(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    is_completed INTEGER NOT NULL DEFAULT 0,
+    is_starred INTEGER NOT NULL DEFAULT 0,
+    due_date TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX idx_task_list_id ON task(list_id);
+CREATE INDEX idx_task_parent_task_id ON task(parent_task_id);
+CREATE INDEX idx_task_due_date ON task(due_date);
+
+CREATE TABLE app_preferences (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    active_list_id TEXT,
+    is_dark_theme INTEGER NOT NULL DEFAULT 0
+);
+
+selectAllTaskLists:
+SELECT *
+FROM task_list
+ORDER BY created_at ASC;
+
+selectTaskListById:
+SELECT *
+FROM task_list
+WHERE id = ?;
+
+insertTaskList:
+INSERT OR REPLACE INTO task_list(id, title, created_at)
+VALUES (?, ?, ?);
+
+deleteTaskListById:
+DELETE FROM task_list
+WHERE id = ?;
+
+selectAllTasks:
+SELECT *
+FROM task
+ORDER BY sort_order ASC, created_at ASC;
+
+selectTasksByListId:
+SELECT *
+FROM task
+WHERE list_id = ?
+ORDER BY sort_order ASC, created_at ASC;
+
+selectTaskById:
+SELECT *
+FROM task
+WHERE id = ?;
+
+selectMaxSortOrder:
+SELECT MAX(sort_order)
+FROM task;
+
+upsertTask:
+INSERT OR REPLACE INTO task(
+    id,
+    list_id,
+    parent_task_id,
+    title,
+    note,
+    is_completed,
+    is_starred,
+    due_date,
+    sort_order,
+    created_at,
+    updated_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteTaskById:
+DELETE FROM task
+WHERE id = ?;
+
+selectPreferences:
+SELECT *
+FROM app_preferences
+WHERE id = 1;
+
+upsertPreferences:
+INSERT OR REPLACE INTO app_preferences(id, active_list_id, is_dark_theme)
+VALUES (1, ?, ?);

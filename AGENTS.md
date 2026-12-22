@@ -13,10 +13,9 @@
 - **Current stack** (see `gradle/libs.versions.toml`):
   - Kotlin `2.5.0`, AGP `9.3.1`, Compose Multiplatform `1.13.0`, Material 3 `1.13.0`
   - AndroidX Lifecycle `lifecycle-viewmodel-compose` & `lifecycle-runtime-compose` `2.11.1`
+  - **Metro DI** `1.6.1` (`dev.zacsweers.metro` + `metrox-viewmodel-compose`) — compile-time KMP dependency injection
+  - **SQLDelight** `2.4.1` (`app.cash.sqldelight` + `coroutines-extensions`) — local SQLite persistence (`AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, `JdbcSqliteDriver` in `androidHostTest`)
   - Android `minSdk = 24`, `compileSdk = 37`, `targetSdk = 37`, JVM target `11`
-- **Planned libraries (to be added later — do NOT add until requested)**:
-  - **Metro DI** — compile-time KMP dependency injection.
-  - **SQLDelight** — local SQLite persistence (`AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS).
 - **Scope**: Local-only persistence per device. No cloud sync or system notifications unless explicitly requested later.
 
 ---
@@ -107,10 +106,11 @@ shared/src/commonMain/kotlin/ru/tguproj/rhythm/
    - Emit one-shot UI events (e.g., `"Задача удалена"` Undo Snackbar) through a `Channel` / `Flow` observed once in UI.
 2. **Don't create pass-through UseCases blindly**:
    - Create use cases in `domain/usecase/` where real business rules, validation, filtering/sorting, or multi-step coordination live (e.g., `SaveTaskUseCase`, `ObserveVisibleTasksUseCase`, `DeleteTaskUseCase`). Simple CRUD lookups can call repository interfaces directly from ViewModel when no business logic exists.
-3. **Ready for Metro DI & SQLDelight**:
-   - Prefer constructor injection everywhere so migrating to **Metro DI** is mechanical (adding `@Inject` / `@DependencyGraph` / `@ContributesBinding` without rewriting classes).
-   - Keep all storage behind repository interfaces (`Flow`-based reactive reads + `suspend` writes) so plugging in **SQLDelight** later only replaces the `data/` implementation.
-   - Until SQLDelight is added, an in-memory repository implementation is acceptable for UI/domain development, with clear TODOs at the `data/` boundary.
+3. **Metro DI & SQLDelight conventions**:
+   - Use `@Inject` constructor injection, `@ContributesBinding(AppScope::class)` for repository implementations, and `@SingleIn(AppScope::class)` for app-scoped singletons in `AppGraph` (`ru.tguproj.rhythm.di.AppGraph`).
+   - Contribute ViewModels into `ViewModelGraph` (via `RhythmViewModelFactory` + `@ContributesIntoMap` / `@ViewModelKey`) and resolve them in Compose with `metroViewModel()` via `LocalMetroViewModelFactory`.
+   - Keep SQLDelight schema & queries in `shared/src/commonMain/sqldelight/ru/tguproj/rhythm/data/local/db/RhythmDatabase.sq`, with foreign key constraints enabled on both Android and iOS drivers (`DatabaseDriverFactory`).
+   - Expose reactive reads from repositories as `Flow` (`asFlow().mapToList(...)` / `mapToOneOrNull(...)` on `Dispatchers.IO`) and mutations as `suspend` functions.
 4. **Minimal platform code (`androidMain` / `iosMain`)**:
    - Restrict `androidMain` and `iosMain` to platform entry points (`MainActivity`, `MainViewController`) and platform drivers/bindings (e.g., SQLDelight `SqlDriver`, key-value preferences, platform DI graph provider).
    - All shared logic and UI belong in `commonMain` using KMP-compatible libraries (`kotlinx.datetime`, `kotlinx.coroutines`, Compose Multiplatform).
@@ -147,11 +147,13 @@ Use `rg`/`grep`/`find` **only** when `ast-index` returns empty results, or when 
 
 ## 6. Build & Test Commands
 
+> **No Emulators or Devices**: Agents must **never** start, boot, install apps onto, or run instrumented tests on Android emulators, iOS Simulator UI, or physical devices (`emulator`, `adb`, `connectedAndroidTest`, `androidDeviceTest`, `xcrun simctl boot`, `Simulator.app`). Running and visually verifying the app on emulators or devices is strictly the human developer's responsibility.
+
 Run from `/Users/re7gog/AndroidStudioProjects/Rhythm`:
 
 - **Build Android debug APK**: `./gradlew :androidApp:assembleDebug`
-- **Run shared tests (Android host / `commonTest`)**: `./gradlew :shared:testAndroidHostTest`
-- **Run shared tests (iOS Simulator, macOS)**: `./gradlew :shared:iosSimulatorArm64Test`
+- **Run shared unit tests (Android host / `commonTest`)**: `./gradlew :shared:testAndroidHostTest`
+- **Link iOS framework (compile check, macOS)**: `./gradlew :shared:linkDebugFrameworkIosSimulatorArm64`
 - **Check index stats**: `ast-index stats`
 
 ### Testing Expectations

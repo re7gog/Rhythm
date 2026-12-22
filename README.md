@@ -29,9 +29,8 @@
 - **Kotlin** `2.5.0`, **Kotlin Multiplatform**
 - **Compose Multiplatform** `1.13.0` + **Material 3** `1.13.0`
 - **AndroidX Lifecycle** (`lifecycle-viewmodel-compose`, `lifecycle-runtime-compose` `2.11.1`)
-- **Планируется к подключению**:
-  - **Metro DI** — compile-time DI для KMP
-  - **SQLDelight** — локальная SQLite-база для Android и iOS
+- **Metro DI** `1.6.1` (`dev.zacsweers.metro` + `metrox-viewmodel-compose`) — compile-time DI и инъекция ViewModel для KMP
+- **SQLDelight** `2.4.1` (`runtime`, `coroutines-extensions`, `android-driver`, `native-driver`) — локальная SQLite-база для Android и iOS
 
 ### Архитектура
 
