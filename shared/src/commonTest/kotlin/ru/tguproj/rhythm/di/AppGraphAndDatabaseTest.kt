@@ -60,7 +60,7 @@ class AppGraphAndDatabaseTest {
             )
             assertEquals(1, queries.selectAllTaskLists().executeAsList().size)
 
-            queries.upsertTask(
+            queries.insertTask(
                 id = "task-root",
                 list_id = "list-default",
                 parent_task_id = null,
@@ -73,7 +73,7 @@ class AppGraphAndDatabaseTest {
                 created_at = 1_100L,
                 updated_at = 1_100L,
             )
-            queries.upsertTask(
+            queries.insertTask(
                 id = "task-child",
                 list_id = "list-default",
                 parent_task_id = "task-root",
@@ -88,6 +88,11 @@ class AppGraphAndDatabaseTest {
             )
 
             assertEquals(2, queries.selectTasksByListId("list-default").executeAsList().size)
+
+            // Updating parent task must NOT cascade-delete its subtasks
+            val existingRoot = assertNotNull(graph.taskRepository.getById("task-root"))
+            graph.taskRepository.upsert(existingRoot.copy(isCompleted = true))
+            assertEquals(2, graph.taskRepository.getAllTasks().size)
 
             queries.deleteTaskById("task-root")
             assertTrue(queries.selectAllTasks().executeAsList().isEmpty())

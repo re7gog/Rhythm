@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,8 +66,10 @@ fun TaskFeedPrototype(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("task_feed_list"),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!state.isSearchVisible) {
@@ -243,6 +246,7 @@ private fun TaskRowPrototype(
             Checkbox(
                 checked = task.isCompleted,
                 onCheckedChange = { onToggleComplete() },
+                modifier = Modifier.testTag("task_checkbox_${task.id}"),
             )
 
             Spacer(modifier = Modifier.width(4.dp))
@@ -305,7 +309,10 @@ private fun TaskRowPrototype(
                 }
             }
 
-            TextButton(onClick = onToggleStar) {
+            TextButton(
+                onClick = onToggleStar,
+                modifier = Modifier.testTag("task_star_${task.id}"),
+            ) {
                 Text(if (task.isStarred) "★" else "☆")
             }
         }

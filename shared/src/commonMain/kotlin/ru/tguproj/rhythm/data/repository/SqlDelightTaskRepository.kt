@@ -51,7 +51,9 @@ class SqlDelightTaskRepository(
 
     override suspend fun upsert(task: Task) {
         withContext(dispatchers.io) {
-            insertTaskRow(task)
+            database.transaction {
+                upsertTaskRow(task)
+            }
         }
     }
 
@@ -61,7 +63,7 @@ class SqlDelightTaskRepository(
             database.transaction {
                 // Insert roots before subtasks so FK constraint on parent_task_id is always satisfied
                 tasks.sortedBy { it.parentTaskId != null }.forEach { task ->
-                    insertTaskRow(task)
+                    upsertTaskRow(task)
                 }
             }
         }
@@ -73,19 +75,35 @@ class SqlDelightTaskRepository(
         }
     }
 
-    private fun insertTaskRow(task: Task) {
-        queries.upsertTask(
-            id = task.id,
-            list_id = task.listId,
-            parent_task_id = task.parentTaskId,
-            title = task.title,
-            note = task.note,
-            is_completed = task.isCompleted.toDbFlag(),
-            is_starred = task.isStarred.toDbFlag(),
-            due_date = task.dueDate?.toString(),
-            sort_order = task.order.toLong(),
-            created_at = task.createdAt,
-            updated_at = task.updatedAt,
-        )
+    private fun upsertTaskRow(task: Task) {
+        val exists = queries.selectTaskById(task.id).executeAsOneOrNull() != null
+        if (exists) {
+            queries.updateTask(
+                list_id = task.listId,
+                parent_task_id = task.parentTaskId,
+                title = task.title,
+                note = task.note,
+                is_completed = task.isCompleted.toDbFlag(),
+                is_starred = task.isStarred.toDbFlag(),
+                due_date = task.dueDate?.toString(),
+                sort_order = task.order.toLong(),
+                updated_at = task.updatedAt,
+                id = task.id,
+            )
+        } else {
+            queries.insertTask(
+                id = task.id,
+                list_id = task.listId,
+                parent_task_id = task.parentTaskId,
+                title = task.title,
+                note = task.note,
+                is_completed = task.isCompleted.toDbFlag(),
+                is_starred = task.isStarred.toDbFlag(),
+                due_date = task.dueDate?.toString(),
+                sort_order = task.order.toLong(),
+                created_at = task.createdAt,
+                updated_at = task.updatedAt,
+            )
+        }
     }
 }

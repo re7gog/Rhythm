@@ -33,8 +33,13 @@ FROM task_list
 WHERE id = ?;
 
 insertTaskList:
-INSERT OR REPLACE INTO task_list(id, title, created_at)
+INSERT INTO task_list(id, title, created_at)
 VALUES (?, ?, ?);
+
+updateTaskList:
+UPDATE task_list
+SET title = ?
+WHERE id = ?;
 
 deleteTaskListById:
 DELETE FROM task_list
@@ -66,8 +71,8 @@ selectMaxSortOrder:
 SELECT MAX(sort_order)
 FROM task;
 
-upsertTask:
-INSERT OR REPLACE INTO task(
+insertTask:
+INSERT INTO task(
     id,
     list_id,
     parent_task_id,
@@ -81,6 +86,20 @@ INSERT OR REPLACE INTO task(
     updated_at
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTask:
+UPDATE task
+SET
+    list_id = ?,
+    parent_task_id = ?,
+    title = ?,
+    note = ?,
+    is_completed = ?,
+    is_starred = ?,
+    due_date = ?,
+    sort_order = ?,
+    updated_at = ?
+WHERE id = ?;
 
 deleteTaskById:
 DELETE FROM task

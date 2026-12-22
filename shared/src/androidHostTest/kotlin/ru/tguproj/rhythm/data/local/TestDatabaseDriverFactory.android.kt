@@ -5,6 +5,8 @@ import java.util.Properties
 import ru.tguproj.rhythm.data.local.db.RhythmDatabase
 
 actual fun createInMemoryDriverFactory(): DatabaseDriverFactory = DatabaseDriverFactory {
+    // Ensure SQLite JDBC driver is registered inside Robolectric's SandboxClassLoader
+    Class.forName("org.sqlite.JDBC")
     val properties = Properties().apply {
         put("foreign_keys", "true")
     }

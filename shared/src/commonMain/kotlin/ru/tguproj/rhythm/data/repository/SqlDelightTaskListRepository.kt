@@ -41,11 +41,20 @@ class SqlDelightTaskListRepository(
 
     override suspend fun createList(list: TaskList) {
         withContext(dispatchers.io) {
-            queries.insertTaskList(
-                id = list.id,
-                title = list.title,
-                created_at = list.createdAt,
-            )
+            database.transaction {
+                if (queries.selectTaskListById(list.id).executeAsOneOrNull() != null) {
+                    queries.updateTaskList(
+                        title = list.title,
+                        id = list.id,
+                    )
+                } else {
+                    queries.insertTaskList(
+                        id = list.id,
+                        title = list.title,
+                        created_at = list.createdAt,
+                    )
+                }
+            }
         }
     }
 
