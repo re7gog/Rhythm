@@ -22,24 +22,11 @@
 
 ---
 
-## 2. Read-Only Reference Prototype (`Rhythm-Dirty`)
+## 2. Product Specification & Domain Models
 
-The sibling workspace `Rhythm-Dirty` (`/Users/re7gog/Temp/Rhythm-Dirty`) is a rough visual/product prototype ("Ритм 2.0", old package `ru.yanis.rhythm`).
+### Core Models
 
-- **STRICTLY READ-ONLY**: Never create, edit, delete, or format any files in `Rhythm-Dirty`.
-- **What to take from it**:
-  - **Visual design / UI look & feel**: screens, layout hierarchy, Russian UI copy, color palette, `Vista` illustrated sunset header, week strip, task rows, editor & lists dialogs.
-  - **Core domain concepts & data shapes**: the basic entities (`TaskList`/`Group`, `Task`, active list, dark theme flag) and business rules are a good baseline.
-- **What NOT to take from it**:
-  - Do **not** copy its architecture, single-state god class (`State`), monolithic composables, inline persistence in UI, Desktop target, or `SharedPreferences` JSON blob storage.
-
----
-
-## 3. Product Specification & Domain Models
-
-### Core Models (baseline aligned with prototype)
-
-- **`TaskList`** (list/folder, called `Group` in prototype):
+- **`TaskList`** (list/folder):
   - `id: String`, `title: String`, `createdAt: Long` (or `Instant`)
   - Default list `"Мои задачи"` exists on first launch; one list is always active.
 - **`Task`**:
@@ -73,7 +60,7 @@ The sibling workspace `Rhythm-Dirty` (`/Users/re7gog/Temp/Rhythm-Dirty`) is a ro
 
 ---
 
-## 4. Target Architecture (KMP Layered Architecture + Decompose)
+## 3. Target Architecture (KMP Layered Architecture + Decompose)
 
 Use a clean layered KMP architecture inside `:shared` with **Dependency Inversion** (`ui -> domain <- data`) and **Decompose** components as screen/navigation state holders (no duplicate AndroidX `ViewModel` layer):
 
@@ -142,7 +129,7 @@ shared/src/commonMain/kotlin/ru/tguproj/rhythm/
 
 ---
 
-## 5. Mandatory Code Search Policy (`ast-index`)
+## 4. Mandatory Code Search Policy (`ast-index`)
 
 **`ast-index` is mandatory as the primary code search and navigation tool in this repository.**
 
@@ -167,7 +154,7 @@ Use `rg`/`grep`/`find` **only** when `ast-index` returns empty results, or when 
 
 ---
 
-## 6. Build & Test Commands
+## 5. Build & Test Commands
 
 > **No Emulators or Devices**: Agents must **never** start, boot, install apps onto, or run instrumented tests on Android emulators, iOS Simulator UI, or physical devices (`emulator`, `adb`, `connectedAndroidTest`, `androidDeviceTest`, `xcrun simctl boot`, `Simulator.app`). Running and visually verifying the app on emulators or devices is strictly the human developer's responsibility.
 
