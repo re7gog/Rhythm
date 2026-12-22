@@ -144,6 +144,7 @@ class DefaultTasksComponent(
                     isCompleted = !task.isCompleted,
                     isStarred = task.isStarred,
                     dueDate = task.dueDate,
+                    reminderAt = task.reminderAt,
                 ),
             )
         }
@@ -161,6 +162,7 @@ class DefaultTasksComponent(
                     isCompleted = task.isCompleted,
                     isStarred = !task.isStarred,
                     dueDate = task.dueDate,
+                    reminderAt = task.reminderAt,
                 ),
             )
         }

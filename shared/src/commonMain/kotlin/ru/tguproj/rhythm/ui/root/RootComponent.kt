@@ -29,12 +29,18 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import ru.tguproj.rhythm.data.local.CoroutineDispatchers
 import ru.tguproj.rhythm.domain.model.DeletedTaskBranch
+import ru.tguproj.rhythm.domain.model.NotificationPermissionStatus
 import ru.tguproj.rhythm.domain.model.PlannerTab
 import ru.tguproj.rhythm.domain.model.Task
+import ru.tguproj.rhythm.domain.reminder.AppForegroundSignals
+import ru.tguproj.rhythm.domain.reminder.NotificationPermissionController
+import ru.tguproj.rhythm.domain.reminder.PendingTaskNavigator
 import ru.tguproj.rhythm.domain.repository.PreferencesRepository
 import ru.tguproj.rhythm.domain.repository.TaskListRepository
+import ru.tguproj.rhythm.domain.repository.TaskRepository
 import ru.tguproj.rhythm.domain.usecase.EnsureDefaultListUseCase
 import ru.tguproj.rhythm.domain.usecase.RestoreTasksUseCase
+import ru.tguproj.rhythm.domain.usecase.SyncTaskRemindersUseCase
 import ru.tguproj.rhythm.ui.calendar.CalendarComponent
 import ru.tguproj.rhythm.ui.calendar.DefaultCalendarComponent
 import ru.tguproj.rhythm.ui.editor.DefaultTaskEditorComponent
@@ -55,6 +61,7 @@ data class RootUiState(
 
 sealed interface RootEvent {
     data class TaskDeleted(val branch: DeletedTaskBranch) : RootEvent
+    data object NotificationsDisabled : RootEvent
 }
 
 interface RootComponent {
@@ -70,6 +77,7 @@ interface RootComponent {
     fun onToggleThemeClick()
     fun onAddTaskClick()
     fun onUndoDelete(branch: DeletedTaskBranch)
+    fun onOpenNotificationSettingsClick()
 
     sealed interface TabChild {
         val tab: PlannerTab
@@ -97,9 +105,14 @@ class DefaultRootComponent(
     private val taskEditorFactory: DefaultTaskEditorComponent.Factory,
     private val taskListsFactory: DefaultTaskListsComponent.Factory,
     private val taskListRepository: TaskListRepository,
+    private val taskRepository: TaskRepository,
     private val preferencesRepository: PreferencesRepository,
     private val ensureDefaultListUseCase: EnsureDefaultListUseCase,
     private val restoreTasksUseCase: RestoreTasksUseCase,
+    private val syncTaskRemindersUseCase: SyncTaskRemindersUseCase,
+    private val pendingTaskNavigator: PendingTaskNavigator,
+    private val appForegroundSignals: AppForegroundSignals,
+    private val notificationPermissionController: NotificationPermissionController,
     dispatchers: CoroutineDispatchers,
 ) : RootComponent, ComponentContext by componentContext {
 
@@ -170,6 +183,24 @@ class DefaultRootComponent(
     init {
         scope.launch {
             ensureDefaultListUseCase()
+            syncTaskRemindersUseCase()
+        }
+        scope.launch {
+            pendingTaskNavigator.pendingTaskId.collect { taskId ->
+                if (taskId != null) {
+                    val task = taskRepository.getById(taskId)
+                    pendingTaskNavigator.consumePendingTask(taskId)
+                    if (task != null) {
+                        listsNavigation.dismiss()
+                        editorNavigation.activate(TaskEditorConfig.Edit(taskId = task.id))
+                    }
+                }
+            }
+        }
+        scope.launch {
+            appForegroundSignals.resumed.collect {
+                syncTaskRemindersUseCase()
+            }
         }
     }
 
@@ -292,6 +323,10 @@ class DefaultRootComponent(
         }
     }
 
+    override fun onOpenNotificationSettingsClick() {
+        notificationPermissionController.openNotificationSettings()
+    }
+
     private fun openEditTask(task: Task) {
         editorNavigation.activate(TaskEditorConfig.Edit(taskId = task.id))
     }
@@ -314,6 +349,13 @@ class DefaultRootComponent(
 
     private fun handleTaskSaved(task: Task, isNew: Boolean) {
         editorNavigation.dismiss()
+        if (!task.isCompleted && task.reminderAt != null) {
+            scope.launch {
+                if (notificationPermissionController.getPermissionStatus() != NotificationPermissionStatus.GRANTED) {
+                    _events.trySend(RootEvent.NotificationsDisabled)
+                }
+            }
+        }
         if (!isNew) return
 
         val active = childStack.active.instance

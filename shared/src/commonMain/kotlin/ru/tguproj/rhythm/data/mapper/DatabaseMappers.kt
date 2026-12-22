@@ -1,6 +1,7 @@
 package ru.tguproj.rhythm.data.mapper
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import ru.tguproj.rhythm.data.local.db.Task as DbTask
 import ru.tguproj.rhythm.data.local.db.Task_list
 import ru.tguproj.rhythm.domain.model.Task
@@ -21,6 +22,7 @@ internal fun DbTask.toDomain(): Task = Task(
     isCompleted = is_completed != 0L,
     isStarred = is_starred != 0L,
     dueDate = due_date?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+    reminderAt = reminder_at?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
     order = sort_order.toInt(),
     createdAt = created_at,
     updatedAt = updated_at,

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +27,10 @@ import kotlin.test.assertTrue
 import ru.tguproj.rhythm.data.local.CoroutineDispatchers
 import ru.tguproj.rhythm.data.local.createInMemoryDriverFactory
 import ru.tguproj.rhythm.data.local.createTestPreferencesDataStoreFactory
+import ru.tguproj.rhythm.data.reminder.FakeNotificationPermissionController
+import ru.tguproj.rhythm.data.reminder.FakeReminderPlatformFactory
+import ru.tguproj.rhythm.data.reminder.FakeTaskReminderScheduler
+import ru.tguproj.rhythm.domain.model.NotificationPermissionStatus
 import ru.tguproj.rhythm.domain.model.PlannerTab
 import ru.tguproj.rhythm.domain.usecase.EnsureDefaultListUseCase
 import ru.tguproj.rhythm.ui.root.RootComponent
@@ -37,6 +43,7 @@ class AppGraphAndDatabaseTest {
     fun createsGraphAndPersistsInSqlDelightAndDataStore() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
+        val reminderFactory = FakeReminderPlatformFactory()
         val graph = createGraphFactory<AppGraph.Factory>().create(
             driverFactory = createInMemoryDriverFactory(),
             preferencesDataStoreFactory = createTestPreferencesDataStoreFactory(dataStoreScope),
@@ -45,6 +52,7 @@ class AppGraphAndDatabaseTest {
                 mainImmediate = dispatcher,
                 default = dispatcher,
             ),
+            reminderPlatformFactory = reminderFactory,
         )
         try {
             assertSame(graph.sqlDriver, graph.sqlDriver)
@@ -69,6 +77,7 @@ class AppGraphAndDatabaseTest {
                 is_completed = 0L,
                 is_starred = 1L,
                 due_date = "2026-12-22",
+                reminder_at = "2026-12-22T18:30",
                 sort_order = 1L,
                 created_at = 1_100L,
                 updated_at = 1_100L,
@@ -82,6 +91,7 @@ class AppGraphAndDatabaseTest {
                 is_completed = 0L,
                 is_starred = 0L,
                 due_date = null,
+                reminder_at = null,
                 sort_order = 2L,
                 created_at = 1_200L,
                 updated_at = 1_200L,
@@ -89,8 +99,9 @@ class AppGraphAndDatabaseTest {
 
             assertEquals(2, queries.selectTasksByListId("list-default").executeAsList().size)
 
-            // Updating parent task must NOT cascade-delete its subtasks
+            // Updating parent task must NOT cascade-delete its subtasks and preserves reminder_at
             val existingRoot = assertNotNull(graph.taskRepository.getById("task-root"))
+            assertEquals(LocalDateTime(2026, 12, 22, 18, 30), existingRoot.reminderAt)
             graph.taskRepository.upsert(existingRoot.copy(isCompleted = true))
             assertEquals(2, graph.taskRepository.getAllTasks().size)
 
@@ -118,6 +129,7 @@ class AppGraphAndDatabaseTest {
     fun rootComponentEndToEndFlowsWithSqlDelightDataStoreAndMetro() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
+        val reminderFactory = FakeReminderPlatformFactory()
         val graph = createGraphFactory<AppGraph.Factory>().create(
             driverFactory = createInMemoryDriverFactory(),
             preferencesDataStoreFactory = createTestPreferencesDataStoreFactory(dataStoreScope),
@@ -126,6 +138,7 @@ class AppGraphAndDatabaseTest {
                 mainImmediate = dispatcher,
                 default = dispatcher,
             ),
+            reminderPlatformFactory = reminderFactory,
         )
         val lifecycle = LifecycleRegistry()
         lifecycle.resume()
@@ -200,6 +213,87 @@ class AppGraphAndDatabaseTest {
             calEditor.onDueDateChanged(selectedDate.plus(2, DateTimeUnit.DAY))
             calEditor.onSaveClick()
             assertEquals(PlannerTab.TASKS, root.childStack.active.instance.tab)
+        } finally {
+            lifecycle.destroy()
+            dataStoreScope.cancel()
+            graph.sqlDriver.close()
+        }
+    }
+
+    @Test
+    fun reminderPermissionFlowDeepLinkAndNotificationCompletionWorkEndToEnd() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
+        val scheduler = FakeTaskReminderScheduler()
+        val permissions = FakeNotificationPermissionController(
+            status = NotificationPermissionStatus.NOT_DETERMINED,
+            requestResult = NotificationPermissionStatus.GRANTED,
+            exactAlarmsEnabled = false,
+        )
+        val graph = createGraphFactory<AppGraph.Factory>().create(
+            driverFactory = createInMemoryDriverFactory(),
+            preferencesDataStoreFactory = createTestPreferencesDataStoreFactory(dataStoreScope),
+            dispatchers = CoroutineDispatchers(
+                io = dispatcher,
+                mainImmediate = dispatcher,
+                default = dispatcher,
+            ),
+            reminderPlatformFactory = FakeReminderPlatformFactory(scheduler, permissions),
+        )
+        val lifecycle = LifecycleRegistry()
+        lifecycle.resume()
+        try {
+            val root = graph.rootComponentFactory.create(
+                componentContext = DefaultComponentContext(lifecycle = lifecycle),
+            )
+
+            // Open task editor and toggle reminder -> requests permission automatically
+            root.onAddTaskClick()
+            val editor = assertNotNull(root.taskEditorSlot.value.child?.instance)
+            editor.onTitleChanged("Встреча с командой")
+            editor.onReminderToggled(true)
+
+            assertEquals(1, permissions.requestCalls)
+            assertEquals(NotificationPermissionStatus.GRANTED, editor.state.value.notificationPermissionStatus)
+            assertFalse(editor.state.value.canScheduleExactAlarms)
+            assertNotNull(editor.state.value.reminderAt)
+
+            // Setting a past reminder triggers validation error on save
+            val pastYear = editor.state.value.today.year - 1
+            editor.onReminderDateChanged(kotlinx.datetime.LocalDate(pastYear, 1, 1))
+            editor.onReminderTimeChanged(8, 0)
+            editor.onSaveClick()
+            assertNotNull(editor.state.value.reminderErrorMessage)
+            assertNotNull(root.taskEditorSlot.value.child)
+
+            // Picking tomorrow 09:00 clears error and schedules reminder
+            editor.onReminderTomorrowMorningQuickPick()
+            assertEquals(LocalTime(9, 0), editor.state.value.reminderAt?.time)
+            editor.onSaveClick()
+            assertNull(root.taskEditorSlot.value.child)
+            assertEquals(1, scheduler.scheduledTasks.size)
+
+            val savedTask = scheduler.scheduledTasks.single()
+            assertEquals("Встреча с командой", savedTask.title)
+
+            // Returning from settings refreshes exact alarm status and resyncs reminders
+            permissions.exactAlarmsEnabled = true
+            graph.appForegroundSignals.notifyAppResumed()
+            assertTrue(scheduler.rescheduledBatches.last().any { it.id == savedTask.id })
+
+            // Tapping notification opens editor for the exact task and consumes pending id
+            graph.pendingTaskNavigator.requestOpenTask(savedTask.id)
+            assertNull(graph.pendingTaskNavigator.pendingTaskId.value)
+            val deepLinkEditor = assertNotNull(root.taskEditorSlot.value.child?.instance)
+            assertEquals("Встреча с командой", deepLinkEditor.state.value.title)
+            assertTrue(deepLinkEditor.state.value.canScheduleExactAlarms)
+            deepLinkEditor.onDismiss()
+
+            // Completing task via notification action updates DB and cancels reminder
+            assertTrue(graph.completeTaskFromNotificationUseCase(savedTask.id))
+            val updated = assertNotNull(graph.taskRepository.getById(savedTask.id))
+            assertTrue(updated.isCompleted)
+            assertTrue(savedTask.id in scheduler.cancelledTaskIds)
         } finally {
             lifecycle.destroy()
             dataStoreScope.cancel()

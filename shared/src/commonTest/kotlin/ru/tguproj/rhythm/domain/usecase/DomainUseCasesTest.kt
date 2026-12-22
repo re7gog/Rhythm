@@ -2,14 +2,20 @@ package ru.tguproj.rhythm.domain.usecase
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import ru.tguproj.rhythm.data.reminder.FakeTaskReminderScheduler
 import ru.tguproj.rhythm.domain.model.AppPreferences
 import ru.tguproj.rhythm.domain.model.IdGenerator
 import ru.tguproj.rhythm.domain.model.PlannerTab
@@ -25,11 +31,19 @@ import ru.tguproj.rhythm.domain.repository.TaskRepository
 class DomainUseCasesTest {
 
     private class FakeTimeProvider(
-        private var currentMillis: Long = 10_000L,
+        private var currentMillis: Long = LocalDateTime(2026, 12, 22, 12, 0)
+            .toInstant(TimeZone.UTC)
+            .toEpochMilliseconds(),
         private val currentDate: LocalDate = LocalDate(2026, 12, 22),
     ) : TimeProvider {
         override fun nowMillis(): Long = currentMillis++
         override fun today(): LocalDate = currentDate
+        override fun nowLocalDateTime(): LocalDateTime =
+            Instant.fromEpochMilliseconds(currentMillis).toLocalDateTime(TimeZone.UTC)
+        override fun localDateTimeToEpochMillis(dateTime: LocalDateTime): Long =
+            dateTime.toInstant(TimeZone.UTC).toEpochMilliseconds()
+        override fun epochMillisToLocalDateTime(epochMillis: Long): LocalDateTime =
+            Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.UTC)
     }
 
     private class SequentialIdGenerator : IdGenerator {
@@ -87,7 +101,8 @@ class DomainUseCasesTest {
         val listB = TaskList("list-b", "Работа", 2L)
         val listRepo = FakeTaskListRepository(listOf(listA, listB))
         val taskRepo = FakeTaskRepository()
-        val saveTask = SaveTaskUseCase(taskRepo, listRepo, SequentialIdGenerator(), FakeTimeProvider())
+        val scheduler = FakeTaskReminderScheduler()
+        val saveTask = SaveTaskUseCase(taskRepo, listRepo, SequentialIdGenerator(), FakeTimeProvider(), scheduler)
 
         // Blank title rejected
         assertTrue(saveTask(SaveTaskParams(listId = listA.id, title = "   ")).isFailure)
@@ -128,8 +143,10 @@ class DomainUseCasesTest {
 
         val listRepo = FakeTaskListRepository(listOf(listA))
         val taskRepo = FakeTaskRepository(listOf(root, child))
-        val deleteTask = DeleteTaskUseCase(taskRepo)
-        val restoreTasks = RestoreTasksUseCase(taskRepo, listRepo)
+        val scheduler = FakeTaskReminderScheduler()
+        val timeProvider = FakeTimeProvider()
+        val deleteTask = DeleteTaskUseCase(taskRepo, scheduler)
+        val restoreTasks = RestoreTasksUseCase(taskRepo, listRepo, scheduler, timeProvider)
 
         // Delete child first, then delete parent, then try restoring child -> blocked by parent guard
         val deletedChild = assertNotNull(deleteTask(child.id))
@@ -139,8 +156,8 @@ class DomainUseCasesTest {
 
         // Restore root branch succeeds
         val restoredRootRepo = FakeTaskRepository(listOf(root, child))
-        val delete2 = DeleteTaskUseCase(restoredRootRepo)
-        val restore2 = RestoreTasksUseCase(restoredRootRepo, listRepo)
+        val delete2 = DeleteTaskUseCase(restoredRootRepo, scheduler)
+        val restore2 = RestoreTasksUseCase(restoredRootRepo, listRepo, scheduler, timeProvider)
         val deletedBranch = assertNotNull(delete2(root.id))
         assertEquals(2, deletedBranch.allTasks.size)
         assertTrue(restore2(deletedBranch))
@@ -251,5 +268,78 @@ class DomainUseCasesTest {
         val second = ensureDefault()
         assertEquals(created.id, second.id)
         assertEquals(1, listRepo.getLists().size)
+    }
+
+    @Test
+    fun remindersScheduleCancelRestoreCompleteAndSyncCorrectly() = runTest {
+        val listA = TaskList("list-a", "Мои задачи", 1L)
+        val listRepo = FakeTaskListRepository(listOf(listA))
+        val taskRepo = FakeTaskRepository()
+        val scheduler = FakeTaskReminderScheduler()
+        val timeProvider = FakeTimeProvider()
+        val saveTask = SaveTaskUseCase(taskRepo, listRepo, SequentialIdGenerator(), timeProvider, scheduler)
+        val deleteTask = DeleteTaskUseCase(taskRepo, scheduler)
+        val restoreTasks = RestoreTasksUseCase(taskRepo, listRepo, scheduler, timeProvider)
+        val completeFromNotification = CompleteTaskFromNotificationUseCase(taskRepo, scheduler, timeProvider)
+        val syncReminders = SyncTaskRemindersUseCase(taskRepo, scheduler, timeProvider)
+
+        val futureTime = LocalDateTime(LocalDate(2026, 12, 22), LocalTime(15, 30))
+        val pastTime = LocalDateTime(LocalDate(2026, 12, 22), LocalTime(10, 0))
+
+        // Future reminder schedules alarm
+        val root = saveTask(
+            SaveTaskParams(
+                listId = listA.id,
+                title = "Позвонить врачу",
+                reminderAt = futureTime,
+            ),
+        ).getOrThrow()
+        assertEquals(listOf(root.id), scheduler.scheduledTasks.map { it.id })
+
+        // Past reminder cancels instead of scheduling
+        val pastTask = saveTask(
+            SaveTaskParams(
+                listId = listA.id,
+                title = "Старая задача",
+                reminderAt = pastTime,
+            ),
+        ).getOrThrow()
+        assertTrue(pastTask.id in scheduler.cancelledTaskIds)
+        assertEquals(1, scheduler.scheduledTasks.size)
+
+        // Subtask with future reminder
+        val child = saveTask(
+            SaveTaskParams(
+                listId = listA.id,
+                parentTaskId = root.id,
+                title = "Взять полис",
+                reminderAt = futureTime,
+            ),
+        ).getOrThrow()
+        assertEquals(listOf(root.id, child.id), scheduler.scheduledTasks.map { it.id })
+
+        // Sync only includes active tasks with future reminders
+        syncReminders()
+        assertEquals(listOf(root.id, child.id), scheduler.rescheduledBatches.last().map { it.id })
+
+        // Delete parent cancels both parent and subtask reminders
+        val deletedBranch = assertNotNull(deleteTask(root.id))
+        assertTrue(root.id in scheduler.cancelledTaskIds)
+        assertTrue(child.id in scheduler.cancelledTaskIds)
+
+        // Restore reschedules both future reminders
+        scheduler.scheduledTasks.clear()
+        assertTrue(restoreTasks(deletedBranch))
+        assertEquals(listOf(root.id, child.id), scheduler.scheduledTasks.map { it.id })
+
+        // Completing from notification marks task completed and cancels its reminder
+        scheduler.cancelledTaskIds.clear()
+        assertTrue(completeFromNotification(root.id))
+        assertTrue(assertNotNull(taskRepo.getById(root.id)).isCompleted)
+        assertEquals(listOf(root.id), scheduler.cancelledTaskIds)
+
+        // Sync after completion excludes completed root
+        syncReminders()
+        assertEquals(listOf(child.id), scheduler.rescheduledBatches.last().map { it.id })
     }
 }

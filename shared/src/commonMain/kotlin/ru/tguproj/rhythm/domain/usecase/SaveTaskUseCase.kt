@@ -2,9 +2,11 @@ package ru.tguproj.rhythm.domain.usecase
 
 import dev.zacsweers.metro.Inject
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import ru.tguproj.rhythm.domain.model.IdGenerator
 import ru.tguproj.rhythm.domain.model.Task
 import ru.tguproj.rhythm.domain.model.TimeProvider
+import ru.tguproj.rhythm.domain.reminder.TaskReminderScheduler
 import ru.tguproj.rhythm.domain.repository.TaskListRepository
 import ru.tguproj.rhythm.domain.repository.TaskRepository
 
@@ -17,6 +19,7 @@ data class SaveTaskParams(
     val isCompleted: Boolean = false,
     val isStarred: Boolean = false,
     val dueDate: LocalDate? = null,
+    val reminderAt: LocalDateTime? = null,
 )
 
 @Inject
@@ -25,6 +28,7 @@ class SaveTaskUseCase(
     private val taskListRepository: TaskListRepository,
     private val idGenerator: IdGenerator,
     private val timeProvider: TimeProvider,
+    private val taskReminderScheduler: TaskReminderScheduler,
 ) {
     suspend operator fun invoke(params: SaveTaskParams): Result<Task> {
         val trimmedTitle = params.title.trim()
@@ -65,6 +69,7 @@ class SaveTaskUseCase(
                 isCompleted = params.isCompleted,
                 isStarred = params.isStarred,
                 dueDate = params.dueDate,
+                reminderAt = params.reminderAt,
                 updatedAt = now,
             )
         } else {
@@ -77,6 +82,7 @@ class SaveTaskUseCase(
                 isCompleted = params.isCompleted,
                 isStarred = params.isStarred,
                 dueDate = params.dueDate,
+                reminderAt = params.reminderAt,
                 order = taskRepository.getNextOrder(),
                 createdAt = now,
                 updatedAt = now,
@@ -84,6 +90,17 @@ class SaveTaskUseCase(
         }
 
         taskRepository.upsert(task)
+
+        val reminderAt = task.reminderAt
+        val shouldSchedule = !task.isCompleted &&
+            reminderAt != null &&
+            timeProvider.localDateTimeToEpochMillis(reminderAt) > now
+        if (shouldSchedule) {
+            taskReminderScheduler.schedule(task)
+        } else {
+            taskReminderScheduler.cancel(task.id)
+        }
+
         return Result.success(task)
     }
 }

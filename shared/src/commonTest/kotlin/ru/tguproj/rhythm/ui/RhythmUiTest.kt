@@ -31,13 +31,20 @@ import ru.tguproj.rhythm.App
 import ru.tguproj.rhythm.data.local.CoroutineDispatchers
 import ru.tguproj.rhythm.data.local.createInMemoryDriverFactory
 import ru.tguproj.rhythm.data.local.createTestPreferencesDataStoreFactory
+import ru.tguproj.rhythm.data.reminder.FakeNotificationPermissionController
+import ru.tguproj.rhythm.data.reminder.FakeReminderPlatformFactory
+import ru.tguproj.rhythm.data.reminder.FakeTaskReminderScheduler
 import ru.tguproj.rhythm.di.AppGraph
+import ru.tguproj.rhythm.domain.model.NotificationPermissionStatus
 import ru.tguproj.rhythm.ui.root.RootComponent
 
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class RhythmUiTest : ComposeUiTestBase() {
 
-    private fun withRhythmApp(block: ComposeUiTest.(RootComponent) -> Unit) {
+    private fun withRhythmApp(
+        reminderPlatformFactory: FakeReminderPlatformFactory = FakeReminderPlatformFactory(),
+        block: ComposeUiTest.(RootComponent, AppGraph) -> Unit,
+    ) {
         val dispatcher = UnconfinedTestDispatcher()
         runComposeUiTest(ComposeUiTestConfig(effectContext = dispatcher)) {
             val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
@@ -49,6 +56,7 @@ class RhythmUiTest : ComposeUiTestBase() {
                     mainImmediate = dispatcher,
                     default = dispatcher,
                 ),
+                reminderPlatformFactory = reminderPlatformFactory,
             )
             val lifecycle = LifecycleRegistry()
             lifecycle.resume()
@@ -60,7 +68,7 @@ class RhythmUiTest : ComposeUiTestBase() {
                     App(rootComponent = root)
                 }
                 waitForIdle()
-                block(root)
+                block(root, graph)
             } finally {
                 lifecycle.destroy()
                 dataStoreScope.cancel()
@@ -70,7 +78,7 @@ class RhythmUiTest : ComposeUiTestBase() {
     }
 
     @Test
-    fun createTaskStarAndViewInImportantTab() = withRhythmApp { root ->
+    fun createTaskStarAndViewInImportantTab() = withRhythmApp { root, _ ->
         onNodeWithText("Ритм").assertIsDisplayed()
         onNodeWithText("Мои задачи").assertIsDisplayed()
         onNodeWithTag("task_feed_list").performScrollToNode(hasText("С чего начнём?"))
@@ -102,7 +110,7 @@ class RhythmUiTest : ComposeUiTestBase() {
     }
 
     @Test
-    fun createAndSwitchTaskListViaListsDialog() = withRhythmApp {
+    fun createAndSwitchTaskListViaListsDialog() = withRhythmApp { _, _ ->
         onNodeWithText("Списки").performClick()
         onNodeWithText("Мои списки").assertIsDisplayed()
 
@@ -116,7 +124,7 @@ class RhythmUiTest : ComposeUiTestBase() {
     }
 
     @Test
-    fun subtaskCascadeDeleteAndUndoSnackbarRestoresBranch() = withRhythmApp {
+    fun subtaskCascadeDeleteAndUndoSnackbarRestoresBranch() = withRhythmApp { _, _ ->
         // Create root task
         onNodeWithText("+").performClick()
         onNode(hasText("Название") and hasSetTextAction()).performTextInput("Сделать релиз")
@@ -173,7 +181,7 @@ class RhythmUiTest : ComposeUiTestBase() {
     }
 
     @Test
-    fun filtersSearchCalendarAndThemeToggleWorkInUi() = withRhythmApp { root ->
+    fun filtersSearchCalendarAndThemeToggleWorkInUi() = withRhythmApp { root, _ ->
         // Add a task and mark it completed
         onNodeWithText("+").performClick()
         onNode(hasText("Название") and hasSetTextAction()).performTextInput("Подготовить отчёт")
@@ -218,5 +226,53 @@ class RhythmUiTest : ComposeUiTestBase() {
             onAllNodesWithText("Светлая").fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithText("Светлая").assertIsDisplayed()
+    }
+
+    @Test
+    fun createTaskWithReminderShowsBadgeAndOpensFromNotificationDeepLink() {
+        val scheduler = FakeTaskReminderScheduler()
+        val permissions = FakeNotificationPermissionController(
+            status = NotificationPermissionStatus.GRANTED,
+            requestResult = NotificationPermissionStatus.GRANTED,
+        )
+        withRhythmApp(FakeReminderPlatformFactory(scheduler, permissions)) { _, graph ->
+            onNodeWithText("+").performClick()
+            onNode(hasText("Название") and hasSetTextAction()).performTextInput("Выпить воду")
+            onNodeWithTag("reminder_switch").performScrollTo().performClick()
+            onNodeWithText("Завтра 09:00").performScrollTo().performClick()
+            onNodeWithText("Сохранить").performClick()
+
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Выпить воду").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag("task_feed_list").performScrollToNode(hasText("Выпить воду"))
+            onNodeWithText("🔔 Завтра, 09:00").assertIsDisplayed()
+
+            val taskId = scheduler.scheduledTasks.single().id
+            graph.pendingTaskNavigator.requestOpenTask(taskId)
+
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Изменить задачу").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Изменить задачу").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun deniedNotificationPermissionShowsSettingsPromptInEditor() {
+        val permissions = FakeNotificationPermissionController(
+            status = NotificationPermissionStatus.DENIED_PERMANENTLY,
+            requestResult = NotificationPermissionStatus.DENIED_PERMANENTLY,
+        )
+        withRhythmApp(FakeReminderPlatformFactory(permissionController = permissions)) { _, _ ->
+            onNodeWithText("+").performClick()
+            onNodeWithTag("reminder_switch").performScrollTo().performClick()
+
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Открыть настройки").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag("open_notification_settings_dialog_button").performClick()
+            kotlin.test.assertEquals(1, permissions.openNotificationSettingsCalls)
+        }
     }
 }

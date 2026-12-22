@@ -116,6 +116,7 @@ shared/src/commonMain/kotlin/ru/tguproj/rhythm/
 3. **Metro DI & SQLDelight conventions**:
    - Use `@Inject` constructor injection, `@ContributesBinding(AppScope::class)` for repository/system implementations, `@SingleIn(AppScope::class)` for app-scoped singletons in `AppGraph`, and `@AssistedInject` + `@AssistedFactory` for Decompose components (passing `ComponentContext` and navigation callbacks at runtime).
    - Keep SQLDelight schema & queries in `shared/src/commonMain/sqldelight/ru/tguproj/rhythm/data/local/db/RhythmDatabase.sq`, with foreign key constraints enabled on Android, iOS, and test drivers.
+   - **No database migrations before release**: Until the app is released to production, do **not** create SQLDelight `.sqm` migration files — update `RhythmDatabase.sq` directly (schema version 1).
    - Expose reactive reads from repositories as `Flow` (`asFlow().mapToList(...)` / `mapToOneOrNull(...)` on `dispatchers.io`) and mutations as `suspend` functions.
 4. **Minimal platform code (`androidMain` / `iosMain`)**:
    - Restrict `androidMain` and `iosMain` to platform entry points (`MainActivity` with `retainedComponent`, `MainViewController` with `DefaultComponentContext(ApplicationLifecycle())`) and platform bindings (`AndroidDatabaseDriverFactory` / `IosDatabaseDriverFactory`, `platformIoDispatcher`, `createAppGraph`).
@@ -123,6 +124,21 @@ shared/src/commonMain/kotlin/ru/tguproj/rhythm/
 5. **Clean Compose UI**:
    - No persistence or business rules inside `@Composable` functions.
    - Respect system bars and keyboard insets (`Scaffold`, `imePadding()`, `safeDrawingPadding()`). Center content with a sensible max width (`widthIn(max = 680.dp)`) for large screens.
+6. **Zero-Warning & Current-Stack Conventions (avoid recurring deprecations/pitfalls)**:
+   - Keep builds free of Kotlin/Android/iOS compiler warnings and do **not** use deprecated APIs or `@Suppress("DEPRECATION")` workarounds.
+   - **`kotlinx-datetime 0.9.0` + Kotlin `2.5.0`**:
+     - Use `kotlin.time.Clock` and `kotlin.time.Instant` (not deprecated/removed `kotlinx.datetime` equivalents).
+     - Use `TimeZoneContext.System.currentTimeZone()` (not deprecated `TimeZone.currentSystemDefault()`).
+     - When calling `LocalDateTime.toInstant(timeZone, ...)` with a variable `TimeZone`, always pass an explicit `TransitionHandler` (e.g., `TransitionHandler.USE_OFFSET_BEFORE`). Only `FixedOffsetTimeZone` (such as `TimeZone.UTC`) has a non-deprecated single-argument `toInstant` overload.
+     - Use `LocalDate.day` and `LocalDate.month.number` (not deprecated `dayOfMonth` / `monthNumber`).
+   - **Android (`minSdk = 24`, `compileSdk = 37`, `targetSdk = 37`)**:
+     - Use AndroidX compat APIs (`NotificationCompat`, `NotificationManagerCompat`, `ContextCompat`) instead of raw deprecated framework notification builders/priorities.
+     - Do not leave unused `runCatching { ... }` return values (triggers Kotlin unused-return-value warnings); use explicit `try/catch` for fire-and-forget platform calls.
+   - **Robolectric / `androidHostTest`**:
+     - Register `Class.forName("org.sqlite.JDBC")` before opening `JdbcSqliteDriver` inside Robolectric's `SandboxClassLoader`.
+     - Use `ShadowAlarmManager.setCanScheduleExactAlarms(...)` (static) and `ScheduledAlarm.triggerAtMs` (not deprecated `triggerAtTime`).
+   - **iOS Framework**:
+     - Keep `binaryOption("bundleId", "ru.tguproj.rhythm.shared")` set on iOS framework binaries in `shared/build.gradle.kts`.
 
 ---
 

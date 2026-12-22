@@ -1,7 +1,11 @@
 package ru.tguproj.rhythm.ui.common
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.number
+import kotlinx.datetime.plus
 
 object RussianDateFormatter {
     private val monthsGenitive = listOf(
@@ -37,4 +41,19 @@ object RussianDateFormatter {
 
     fun formatDueDateLabel(date: LocalDate, today: LocalDate): String =
         if (date == today) "Сегодня" else formatDate(date, today)
+
+    fun formatTime(time: LocalTime): String {
+        val hour = time.hour.toString().padStart(2, '0')
+        val minute = time.minute.toString().padStart(2, '0')
+        return "$hour:$minute"
+    }
+
+    fun formatReminderLabel(reminderAt: LocalDateTime, today: LocalDate): String {
+        val datePart = when (reminderAt.date) {
+            today -> "Сегодня"
+            today.plus(1, DateTimeUnit.DAY) -> "Завтра"
+            else -> formatDate(reminderAt.date, today)
+        }
+        return "$datePart, ${formatTime(reminderAt.time)}"
+    }
 }

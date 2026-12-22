@@ -63,6 +63,18 @@ fun RootScreen(
                         component.onUndoDelete(event.branch)
                     }
                 }
+
+                RootEvent.NotificationsDisabled -> {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Задача сохранена, но уведомления выключены",
+                        actionLabel = "Настройки",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        component.onOpenNotificationSettingsClick()
+                    }
+                }
             }
         }
     }

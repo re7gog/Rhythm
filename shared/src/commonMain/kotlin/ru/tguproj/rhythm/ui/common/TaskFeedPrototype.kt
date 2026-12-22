@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -221,6 +223,7 @@ private fun FilterAndSortRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TaskRowPrototype(
     item: TaskItem,
@@ -284,8 +287,11 @@ private fun TaskRowPrototype(
                     )
                 }
 
-                if (task.dueDate != null || item.subtasksTotal > 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (task.dueDate != null || task.reminderAt != null || item.subtasksTotal > 0) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         task.dueDate?.let { dueDate ->
                             val isOverdue = dueDate < today && !task.isCompleted
                             Text(
@@ -295,6 +301,17 @@ private fun TaskRowPrototype(
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                        task.reminderAt?.let { reminderAt ->
+                            Text(
+                                text = "🔔 ${RussianDateFormatter.formatReminderLabel(reminderAt, today)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (task.isCompleted) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
                                 },
                             )
                         }
