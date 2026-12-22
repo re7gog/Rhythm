@@ -12,9 +12,10 @@
   - `iosApp/` — Xcode/SwiftUI host wrapping `MainViewController()`.
 - **Current stack** (see `gradle/libs.versions.toml`):
   - Kotlin `2.5.0`, AGP `9.3.1`, Compose Multiplatform `1.13.0`, Material 3 `1.13.0`
-  - AndroidX Lifecycle `lifecycle-viewmodel-compose` & `lifecycle-runtime-compose` `2.11.1`
-  - **Metro DI** `1.6.1` (`dev.zacsweers.metro` + `metrox-viewmodel-compose`) — compile-time KMP dependency injection
+  - **Decompose** `3.7.0` (`decompose` + `extensions-compose`) & **Essenty** `2.7.1` (`lifecycle-coroutines`) — KMP navigation (`ChildStack`, `ChildSlot`) and lifecycle-scoped screen components
+  - **Metro DI** `1.6.1` (`dev.zacsweers.metro`) — compile-time KMP dependency injection (`@DependencyGraph`, `@ContributesBinding`, `@AssistedInject`, `@AssistedFactory`)
   - **SQLDelight** `2.4.1` (`app.cash.sqldelight` + `coroutines-extensions`) — local SQLite persistence (`AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, `JdbcSqliteDriver` in `androidHostTest`)
+  - `kotlinx-coroutines` `1.11.0`, `kotlinx-datetime` `0.9.0`, `kotlinx-serialization` `1.11.0`
   - Android `minSdk = 24`, `compileSdk = 37`, `targetSdk = 37`, JVM target `11`
 - **Scope**: Local-only persistence per device. No cloud sync or system notifications unless explicitly requested later.
 
@@ -71,49 +72,53 @@ The sibling workspace `Rhythm-Dirty` (`/Users/re7gog/Temp/Rhythm-Dirty`) is a ro
 
 ---
 
-## 4. Target Architecture (MAD / MVVM for KMP)
+## 4. Target Architecture (KMP Layered Architecture + Decompose)
 
-Use standard **Modern Android Development (MAD) / MVVM** adapted cleanly for KMP inside `:shared`, with **Dependency Inversion** between layers:
+Use a clean layered KMP architecture inside `:shared` with **Dependency Inversion** (`ui -> domain <- data`) and **Decompose** components as screen/navigation state holders (no duplicate AndroidX `ViewModel` layer):
 
 **Dependency direction**: `ui -> domain <- data`
 
-- `ui` depends on `domain` (models, use cases / repository interfaces).
-- `data` depends on `domain` (implements repository interfaces and maps DB rows to domain models).
-- `domain` has **zero** dependencies on `ui`, `data`, Compose, Android SDK, iOS UIKit, or SQLDelight.
+- `ui` depends on `domain` (models, use cases, repository interfaces).
+- `data` depends on `domain` (implements repository interfaces and maps SQLDelight rows to domain models).
+- `domain` has **zero** dependencies on `ui`, `data`, Compose, Decompose, Android SDK, iOS UIKit, or SQLDelight.
 
 ```text
 shared/src/commonMain/kotlin/ru/tguproj/rhythm/
 ├── domain/
-│   ├── model/        # Task, TaskList, TaskFilter, TaskSort, PlannerTab, AppPreferences
+│   ├── model/        # Task, TaskList, TaskItem, PlannerTab, TaskFilter, TaskSort, AppPreferences, DeletedTaskBranch
 │   ├── repository/   # Interfaces: TaskRepository, TaskListRepository, PreferencesRepository
-│   └── usecase/      # Focused business rules when logic spans models/repos (SaveTask, ObserveVisibleTasks, DeleteTask, ...)
+│   └── usecase/      # Focused business rules (EnsureDefaultList, CreateTaskList, SaveTask, DeleteTask, RestoreTasks, FilterAndSortTasks)
 ├── data/
-│   ├── local/        # Local data sources & SQLDelight driver/queries wrapper (expect/actual SqlDriver in androidMain/iosMain)
-│   ├── mapper/       # Storage entities <-> domain models
-│   └── repository/   # Implementations of domain repositories
+│   ├── local/        # DatabaseDriverFactory (expect/actual platform drivers), CoroutineDispatchers, RhythmDatabase.sq
+│   ├── mapper/       # SQLDelight rows <-> domain models
+│   ├── repository/   # SqlDelightTaskRepository, SqlDelightTaskListRepository, SqlDelightPreferencesRepository
+│   └── system/       # SystemTimeProvider, UuidIdGenerator
 ├── ui/
-│   ├── theme/        # Material 3 light/dark schemes, typography, shapes, brand tokens
-│   ├── components/   # Stateless reusable composables (VistaHeader, WeekStrip, TaskCard, TaskEditorDialog, ListsDialog)
-│   └── planner/      # PlannerUiState, PlannerEvent (one-shot), PlannerViewModel, PlannerScreen
-└── di/               # Dependency graph wiring (designed for Metro DI; lightweight manual wiring until Metro is added)
+│   ├── common/       # TaskFeedContract, TaskFeedPrototype, RussianDateFormatter
+│   ├── root/         # RootComponent (ChildStack for tabs + ChildSlot for Editor/Lists), RootScreen
+│   ├── tasks/        # TasksComponent, TasksScreen
+│   ├── calendar/     # CalendarComponent, CalendarScreen
+│   ├── important/    # ImportantComponent, ImportantScreen
+│   ├── editor/       # TaskEditorComponent, TaskEditorDialog
+│   └── lists/        # TaskListsComponent, TaskListsDialog
+└── di/               # AppGraph (Metro DI), AndroidAppGraph, IosAppGraph
 ```
 
 ### Architectural Guidelines
 
-1. **Idiomatic MVVM (not over-engineered)**:
-   - Use `androidx.lifecycle.ViewModel` in `commonMain`, exposing `StateFlow<UiState>` collected via `collectAsStateWithLifecycle()`.
-   - Keep UI state immutable (`data class`). Handle user actions via clear ViewModel methods (no unnecessary boilerplate).
-   - Emit one-shot UI events (e.g., `"Задача удалена"` Undo Snackbar) through a `Channel` / `Flow` observed once in UI.
+1. **Pure Decompose components as state holders**:
+   - Screen & navigation state lives in Decompose components (`ComponentContext` + Essenty `coroutineScope(dispatchers.mainImmediate + SupervisorJob())`), exposing immutable `StateFlow<UiState>` collected via `collectAsState()`.
+   - Navigation uses `ChildStack` (`bringToFront`) for the 3 main tabs (`Tasks`, `Calendar`, `Important`) and `ChildSlot` for modal overlays (`TaskEditorComponent`, `TaskListsComponent`), with `handleBackButton = true`.
+   - One-shot UI events (e.g., `"Задача удалена"` Undo Snackbar) flow through `Channel` / `Flow` observed in `RootScreen`.
 2. **Don't create pass-through UseCases blindly**:
-   - Create use cases in `domain/usecase/` where real business rules, validation, filtering/sorting, or multi-step coordination live (e.g., `SaveTaskUseCase`, `ObserveVisibleTasksUseCase`, `DeleteTaskUseCase`). Simple CRUD lookups can call repository interfaces directly from ViewModel when no business logic exists.
+   - Keep `domain/usecase/` focused on real business rules, validation, filtering/sorting, or multi-step coordination. Simple reactive reads or single-flag updates can call repository interfaces directly from components.
 3. **Metro DI & SQLDelight conventions**:
-   - Use `@Inject` constructor injection, `@ContributesBinding(AppScope::class)` for repository implementations, and `@SingleIn(AppScope::class)` for app-scoped singletons in `AppGraph` (`ru.tguproj.rhythm.di.AppGraph`).
-   - Contribute ViewModels into `ViewModelGraph` (via `RhythmViewModelFactory` + `@ContributesIntoMap` / `@ViewModelKey`) and resolve them in Compose with `metroViewModel()` via `LocalMetroViewModelFactory`.
-   - Keep SQLDelight schema & queries in `shared/src/commonMain/sqldelight/ru/tguproj/rhythm/data/local/db/RhythmDatabase.sq`, with foreign key constraints enabled on both Android and iOS drivers (`DatabaseDriverFactory`).
-   - Expose reactive reads from repositories as `Flow` (`asFlow().mapToList(...)` / `mapToOneOrNull(...)` on `Dispatchers.IO`) and mutations as `suspend` functions.
+   - Use `@Inject` constructor injection, `@ContributesBinding(AppScope::class)` for repository/system implementations, `@SingleIn(AppScope::class)` for app-scoped singletons in `AppGraph`, and `@AssistedInject` + `@AssistedFactory` for Decompose components (passing `ComponentContext` and navigation callbacks at runtime).
+   - Keep SQLDelight schema & queries in `shared/src/commonMain/sqldelight/ru/tguproj/rhythm/data/local/db/RhythmDatabase.sq`, with foreign key constraints enabled on Android, iOS, and test drivers.
+   - Expose reactive reads from repositories as `Flow` (`asFlow().mapToList(...)` / `mapToOneOrNull(...)` on `dispatchers.io`) and mutations as `suspend` functions.
 4. **Minimal platform code (`androidMain` / `iosMain`)**:
-   - Restrict `androidMain` and `iosMain` to platform entry points (`MainActivity`, `MainViewController`) and platform drivers/bindings (e.g., SQLDelight `SqlDriver`, key-value preferences, platform DI graph provider).
-   - All shared logic and UI belong in `commonMain` using KMP-compatible libraries (`kotlinx.datetime`, `kotlinx.coroutines`, Compose Multiplatform).
+   - Restrict `androidMain` and `iosMain` to platform entry points (`MainActivity` with `retainedComponent`, `MainViewController` with `DefaultComponentContext(ApplicationLifecycle())`) and platform bindings (`AndroidDatabaseDriverFactory` / `IosDatabaseDriverFactory`, `platformIoDispatcher`, `createAppGraph`).
+   - All shared logic and UI belong in `commonMain` using KMP-compatible libraries (`kotlinx.datetime`, `kotlinx.coroutines`, Decompose, Compose Multiplatform).
 5. **Clean Compose UI**:
    - No persistence or business rules inside `@Composable` functions.
    - Respect system bars and keyboard insets (`Scaffold`, `imePadding()`, `safeDrawingPadding()`). Center content with a sensible max width (`widthIn(max = 680.dp)`) for large screens.

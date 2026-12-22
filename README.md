@@ -28,35 +28,36 @@
 ### Технологии
 - **Kotlin** `2.5.0`, **Kotlin Multiplatform**
 - **Compose Multiplatform** `1.13.0` + **Material 3** `1.13.0`
-- **AndroidX Lifecycle** (`lifecycle-viewmodel-compose`, `lifecycle-runtime-compose` `2.11.1`)
-- **Metro DI** `1.6.1` (`dev.zacsweers.metro` + `metrox-viewmodel-compose`) — compile-time DI и инъекция ViewModel для KMP
+- **Decompose** `3.7.0` + **Essenty** `2.7.1` — навигация (`ChildStack`, `ChildSlot`) и lifecycle-компоненты экранов
+- **Metro DI** `1.6.1` (`dev.zacsweers.metro`) — compile-time DI (`@DependencyGraph`, `@ContributesBinding`, `@AssistedFactory`)
 - **SQLDelight** `2.4.1` (`runtime`, `coroutines-extensions`, `android-driver`, `native-driver`) — локальная SQLite-база для Android и iOS
+- `kotlinx-coroutines` `1.11.0`, `kotlinx-datetime` `0.9.0`, `kotlinx-serialization` `1.11.0`
 
 ### Архитектура
 
-Классическая **Modern Android Development (MAD) / MVVM** архитектура с инверсией зависимостей между слоями (`ui -> domain <- data`):
+Слоистая KMP-архитектура с инверсией зависимостей (`ui -> domain <- data`) и чистыми Decompose-компонентами в качестве state holder'ов:
 
 ```text
 Rhythm/
-├── androidApp/                 # Android-точка входа (MainActivity, манифест, ресурсы)
+├── androidApp/                 # Android-точка входа (RhythmApplication, MainActivity + retainedComponent)
 ├── iosApp/                     # Xcode / SwiftUI-обёртка вокруг MainViewController()
-└── shared/                     # Общий KMP-модуль (логика + Compose UI)
+└── shared/                     # Общий KMP-модуль (логика + Decompose + Compose UI)
     └── src/
         ├── commonMain/kotlin/ru/tguproj/rhythm/
         │   ├── domain/         # Модели, интерфейсы репозиториев, бизнес-правила (use cases)
-        │   ├── data/           # Реализации репозиториев, мапперы, локальное хранилище (SQLDelight)
-        │   ├── ui/             # Тема Material 3, компоненты, экраны, UiState и ViewModel
-        │   └── di/             # Граф зависимостей (Metro DI)
-        ├── androidMain/        # Android-специфичные драйверы и привязки
-        ├── iosMain/            # iOS-специфичные драйверы и MainViewController
-        ├── commonTest/         # Общие юнит-тесты домена и ViewModel
-        ├── androidHostTest/    # JVM/Android host-тесты
-        └── iosTest/            # iOS-тесты
+        │   ├── data/           # Реализации репозиториев на SQLDelight, мапперы, драйверы, время/UUID
+        │   ├── ui/             # Decompose-компоненты и Compose-экраны (root, tasks, calendar, important, editor, lists)
+        │   └── di/             # Граф зависимостей AppGraph (Metro DI)
+        ├── androidMain/        # AndroidDatabaseDriverFactory, Dispatchers.IO, createAppGraph
+        ├── iosMain/            # IosDatabaseDriverFactory, Dispatchers.IO, createAppGraph, MainViewController
+        ├── commonTest/         # Юнит-тесты домена, репозиториев и Decompose-сценариев
+        ├── androidHostTest/    # JVM/Android host-тесты (in-memory JdbcSqliteDriver)
+        └── iosTest/            # iOS-тесты (in-memory NativeSqliteDriver)
 ```
 
-- **`domain`** — чистый Kotlin без зависимостей от Compose, Android SDK, iOS UIKit и базы данных.
+- **`domain`** — чистый Kotlin без зависимостей от Compose, Decompose, Android SDK, iOS UIKit и SQLDelight.
 - **`data`** — реализует интерфейсы репозиториев из `domain`, инкапсулирует SQLDelight и платформенные драйверы (`androidMain` / `iosMain`).
-- **`ui`** — декларативный Compose Multiplatform UI, `ViewModel` с `StateFlow<UiState>` и одноразовыми событиями (Snackbar).
+- **`ui`** — Decompose-компоненты (`RootComponent` с `ChildStack` для 3 вкладок и `ChildSlot` для редактора задач и списков) + декларативные Compose-экраны.
 
 ---
 

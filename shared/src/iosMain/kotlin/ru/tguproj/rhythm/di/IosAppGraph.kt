@@ -6,4 +6,5 @@ import ru.tguproj.rhythm.data.local.IosDatabaseDriverFactory
 fun createAppGraph(): AppGraph =
     createGraphFactory<AppGraph.Factory>().create(
         driverFactory = IosDatabaseDriverFactory(),
+        dispatchers = defaultCoroutineDispatchers(),
     )

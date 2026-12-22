@@ -62,6 +62,12 @@ SELECT *
 FROM task
 WHERE id = ?;
 
+selectSubtasksByParentId:
+SELECT *
+FROM task
+WHERE parent_task_id = ?
+ORDER BY sort_order ASC, created_at ASC;
+
 selectMaxSortOrder:
 SELECT MAX(sort_order)
 FROM task;

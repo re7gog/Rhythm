@@ -7,4 +7,5 @@ import ru.tguproj.rhythm.data.local.AndroidDatabaseDriverFactory
 fun createAppGraph(context: Context): AppGraph =
     createGraphFactory<AppGraph.Factory>().create(
         driverFactory = AndroidDatabaseDriverFactory(context.applicationContext),
+        dispatchers = defaultCoroutineDispatchers(),
     )

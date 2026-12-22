@@ -4,8 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.Preview
+import com.arkivanov.decompose.retainedComponent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -13,14 +12,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val appGraph = (application as RhythmApplication).appGraph
+        val rootComponent = retainedComponent { componentContext ->
+            appGraph.rootComponentFactory.create(componentContext)
+        }
+
         setContent {
-            App(appGraph = appGraph)
+            App(rootComponent = rootComponent)
         }
     }
-}
-
-@Preview
-@Composable
-fun AppAndroidPreview() {
-    AppContent()
 }
