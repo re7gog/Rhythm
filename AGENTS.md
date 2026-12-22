@@ -14,7 +14,8 @@
   - Kotlin `2.5.0`, AGP `9.3.1`, Compose Multiplatform `1.13.0`, Material 3 `1.13.0`
   - **Decompose** `3.7.0` (`decompose` + `extensions-compose`) & **Essenty** `2.7.1` (`lifecycle-coroutines`) — KMP navigation (`ChildStack`, `ChildSlot`) and lifecycle-scoped screen components
   - **Metro DI** `1.6.1` (`dev.zacsweers.metro`) — compile-time KMP dependency injection (`@DependencyGraph`, `@ContributesBinding`, `@AssistedInject`, `@AssistedFactory`)
-  - **SQLDelight** `2.4.1` (`app.cash.sqldelight` + `coroutines-extensions`) — local SQLite persistence (`AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, `JdbcSqliteDriver` in `androidHostTest`)
+  - **SQLDelight** `2.4.1` (`app.cash.sqldelight` + `coroutines-extensions`) — local SQLite persistence for lists & tasks (`AndroidSqliteDriver` on Android, `NativeSqliteDriver` on iOS, `JdbcSqliteDriver` in `androidHostTest`)
+  - **DataStore Preferences** `1.3.0` (`androidx.datastore:datastore-preferences-core`) — local key-value persistence for `AppPreferences` (`activeListId`, `isDarkTheme`) on Android and iOS
   - `kotlinx-coroutines` `1.11.0`, `kotlinx-datetime` `0.9.0`, `kotlinx-serialization` `1.11.0`
   - Android `minSdk = 24`, `compileSdk = 37`, `targetSdk = 37`, JVM target `11`
 - **Scope**: Local-only persistence per device. No cloud sync or system notifications unless explicitly requested later.
@@ -89,9 +90,9 @@ shared/src/commonMain/kotlin/ru/tguproj/rhythm/
 │   ├── repository/   # Interfaces: TaskRepository, TaskListRepository, PreferencesRepository
 │   └── usecase/      # Focused business rules (EnsureDefaultList, CreateTaskList, SaveTask, DeleteTask, RestoreTasks, FilterAndSortTasks)
 ├── data/
-│   ├── local/        # DatabaseDriverFactory (expect/actual platform drivers), CoroutineDispatchers, RhythmDatabase.sq
+│   ├── local/        # DatabaseDriverFactory, PreferencesDataStoreFactory (expect/actual platform factories), CoroutineDispatchers, RhythmDatabase.sq
 │   ├── mapper/       # SQLDelight rows <-> domain models
-│   ├── repository/   # SqlDelightTaskRepository, SqlDelightTaskListRepository, SqlDelightPreferencesRepository
+│   ├── repository/   # SqlDelightTaskRepository, SqlDelightTaskListRepository, DataStorePreferencesRepository
 │   └── system/       # SystemTimeProvider, UuidIdGenerator
 ├── ui/
 │   ├── common/       # TaskFeedContract, TaskFeedPrototype, RussianDateFormatter

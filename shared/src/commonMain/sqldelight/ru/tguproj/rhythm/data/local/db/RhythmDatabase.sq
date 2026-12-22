@@ -22,12 +22,6 @@ CREATE INDEX idx_task_list_id ON task(list_id);
 CREATE INDEX idx_task_parent_task_id ON task(parent_task_id);
 CREATE INDEX idx_task_due_date ON task(due_date);
 
-CREATE TABLE app_preferences (
-    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-    active_list_id TEXT,
-    is_dark_theme INTEGER NOT NULL DEFAULT 0
-);
-
 selectAllTaskLists:
 SELECT *
 FROM task_list
@@ -91,12 +85,3 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 deleteTaskById:
 DELETE FROM task
 WHERE id = ?;
-
-selectPreferences:
-SELECT *
-FROM app_preferences
-WHERE id = 1;
-
-upsertPreferences:
-INSERT OR REPLACE INTO app_preferences(id, active_list_id, is_dark_theme)
-VALUES (1, ?, ?);

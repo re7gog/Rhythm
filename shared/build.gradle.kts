@@ -57,6 +57,7 @@ kotlin {
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
+            implementation(libs.androidx.datastore.preferences.core)
             api(libs.decompose)
             implementation(libs.decompose.compose)
             implementation(libs.essenty.lifecycle.coroutines)

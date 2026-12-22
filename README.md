@@ -30,7 +30,8 @@
 - **Compose Multiplatform** `1.13.0` + **Material 3** `1.13.0`
 - **Decompose** `3.7.0` + **Essenty** `2.7.1` — навигация (`ChildStack`, `ChildSlot`) и lifecycle-компоненты экранов
 - **Metro DI** `1.6.1` (`dev.zacsweers.metro`) — compile-time DI (`@DependencyGraph`, `@ContributesBinding`, `@AssistedFactory`)
-- **SQLDelight** `2.4.1` (`runtime`, `coroutines-extensions`, `android-driver`, `native-driver`) — локальная SQLite-база для Android и iOS
+- **SQLDelight** `2.4.1` (`runtime`, `coroutines-extensions`, `android-driver`, `native-driver`) — локальная SQLite-база для списков и задач на Android и iOS
+- **DataStore Preferences** `1.3.0` (`androidx.datastore:datastore-preferences-core`) — локальное хранение настроек (`activeListId`, `isDarkTheme`) на Android и iOS
 - `kotlinx-coroutines` `1.11.0`, `kotlinx-datetime` `0.9.0`, `kotlinx-serialization` `1.11.0`
 
 ### Архитектура
@@ -45,7 +46,7 @@ Rhythm/
     └── src/
         ├── commonMain/kotlin/ru/tguproj/rhythm/
         │   ├── domain/         # Модели, интерфейсы репозиториев, бизнес-правила (use cases)
-        │   ├── data/           # Реализации репозиториев на SQLDelight, мапперы, драйверы, время/UUID
+        │   ├── data/           # Реализации репозиториев (SQLDelight + DataStore Preferences), мапперы, драйверы, время/UUID
         │   ├── ui/             # Decompose-компоненты и Compose-экраны (root, tasks, calendar, important, editor, lists)
         │   └── di/             # Граф зависимостей AppGraph (Metro DI)
         ├── androidMain/        # AndroidDatabaseDriverFactory, Dispatchers.IO, createAppGraph

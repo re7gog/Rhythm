@@ -6,7 +6,10 @@ import com.arkivanov.essenty.lifecycle.LifecycleRegistry
 import com.arkivanov.essenty.lifecycle.destroy
 import com.arkivanov.essenty.lifecycle.resume
 import dev.zacsweers.metro.createGraphFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -14,12 +17,14 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import ru.tguproj.rhythm.data.local.CoroutineDispatchers
 import ru.tguproj.rhythm.data.local.createInMemoryDriverFactory
+import ru.tguproj.rhythm.data.local.createTestPreferencesDataStoreFactory
 import ru.tguproj.rhythm.domain.model.PlannerTab
 import ru.tguproj.rhythm.domain.usecase.EnsureDefaultListUseCase
 import ru.tguproj.rhythm.ui.root.RootComponent
@@ -29,10 +34,12 @@ import ru.tguproj.rhythm.ui.root.RootEvent
 class AppGraphAndDatabaseTest {
 
     @Test
-    fun createsGraphAndExecutesSqlDelightQueries() {
-        val dispatcher = UnconfinedTestDispatcher()
+    fun createsGraphAndPersistsInSqlDelightAndDataStore() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
         val graph = createGraphFactory<AppGraph.Factory>().create(
             driverFactory = createInMemoryDriverFactory(),
+            preferencesDataStoreFactory = createTestPreferencesDataStoreFactory(dataStoreScope),
             dispatchers = CoroutineDispatchers(
                 io = dispatcher,
                 mainImmediate = dispatcher,
@@ -42,6 +49,7 @@ class AppGraphAndDatabaseTest {
         try {
             assertSame(graph.sqlDriver, graph.sqlDriver)
             assertSame(graph.database, graph.database)
+            assertSame(graph.preferencesDataStore, graph.preferencesDataStore)
 
             val queries = graph.database.rhythmDatabaseQueries
 
@@ -57,7 +65,7 @@ class AppGraphAndDatabaseTest {
                 list_id = "list-default",
                 parent_task_id = null,
                 title = "Подготовить проект",
-                note = "Подключить Metro, SQLDelight и Decompose",
+                note = "Подключить Metro, SQLDelight, DataStore и Decompose",
                 is_completed = 0L,
                 is_starred = 1L,
                 due_date = "2026-12-22",
@@ -84,23 +92,30 @@ class AppGraphAndDatabaseTest {
             queries.deleteTaskById("task-root")
             assertTrue(queries.selectAllTasks().executeAsList().isEmpty())
 
-            queries.upsertPreferences(
-                active_list_id = "list-default",
-                is_dark_theme = 1L,
-            )
-            val prefs = queries.selectPreferences().executeAsOne()
-            assertEquals("list-default", prefs.active_list_id)
-            assertEquals(1L, prefs.is_dark_theme)
+            // Preferences stored in DataStore Preferences
+            val initialPrefs = graph.preferencesRepository.getPreferences()
+            assertNull(initialPrefs.activeListId)
+            assertFalse(initialPrefs.isDarkTheme)
+
+            graph.preferencesRepository.setActiveListId("list-default")
+            graph.preferencesRepository.setDarkTheme(true)
+
+            val updatedPrefs = graph.preferencesRepository.getPreferences()
+            assertEquals("list-default", updatedPrefs.activeListId)
+            assertTrue(updatedPrefs.isDarkTheme)
         } finally {
+            dataStoreScope.cancel()
             graph.sqlDriver.close()
         }
     }
 
     @Test
-    fun rootComponentEndToEndFlowsWithSqlDelightAndMetro() = runTest {
+    fun rootComponentEndToEndFlowsWithSqlDelightDataStoreAndMetro() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dataStoreScope = CoroutineScope(dispatcher + SupervisorJob())
         val graph = createGraphFactory<AppGraph.Factory>().create(
             driverFactory = createInMemoryDriverFactory(),
+            preferencesDataStoreFactory = createTestPreferencesDataStoreFactory(dataStoreScope),
             dispatchers = CoroutineDispatchers(
                 io = dispatcher,
                 mainImmediate = dispatcher,
@@ -117,6 +132,11 @@ class AppGraphAndDatabaseTest {
             // Default list created automatically on startup
             assertEquals(EnsureDefaultListUseCase.DEFAULT_LIST_TITLE, root.state.value.activeListTitle)
             assertNotNull(root.state.value.activeListId)
+
+            // Toggle theme via DataStore Preferences
+            assertFalse(root.state.value.isDarkTheme)
+            root.onToggleThemeClick()
+            assertTrue(root.state.value.isDarkTheme)
 
             // Create a new list via TaskLists slot
             root.onOpenListsClick()
@@ -177,6 +197,7 @@ class AppGraphAndDatabaseTest {
             assertEquals(PlannerTab.TASKS, root.childStack.active.instance.tab)
         } finally {
             lifecycle.destroy()
+            dataStoreScope.cancel()
             graph.sqlDriver.close()
         }
     }
